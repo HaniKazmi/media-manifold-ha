@@ -397,3 +397,28 @@ async def test_a_mixed_level_does_not_claim_one_kind(client) -> None:
     kinds = {child.media_class for child in payload.children}
     assert len(kinds) > 1
     assert payload.children_media_class is MediaClass.DIRECTORY
+
+
+async def test_an_unknown_library_section_is_rejected(client) -> None:
+    """Only allowlisted library resources may be browsed."""
+    with pytest.raises(BrowseError, match="no such library section"):
+        await async_browse(client, f"{URI_PREFIX}library_bogus")
+
+
+async def test_slash_in_apple_id_stays_encoded_in_api_path(client) -> None:
+    """Unquoted slashes in Apple IDs must not split the API endpoint path."""
+    await async_browse(client, f"{URI_PREFIX}playlist/p.abc%2Fdef")
+    assert client.requested[-1][0] == "me/library/playlists/p.abc%2Fdef"
+
+
+async def test_dot_segment_id_is_rejected(client) -> None:
+    """Dot segments must not traverse API paths."""
+    with pytest.raises(BrowseError):
+        await async_browse(client, f"{URI_PREFIX}recommendation/..")
+
+
+async def test_opened_album_keeps_search_enabled(client) -> None:
+    """Opening an album must not drop the search bar offered on its parent."""
+    payload = await async_browse(client, f"{URI_PREFIX}album/{ALBUM_ID}")
+    assert payload.can_search is True
+    assert payload.search_media_classes

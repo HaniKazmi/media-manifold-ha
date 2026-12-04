@@ -101,8 +101,15 @@ def test_a_root_that_is_not_a_dictionary_is_not_an_episode() -> None:
 
 @pytest.mark.parametrize(
     "blob",
-    [None, b"", b"bplist00 but not really", b"\x00\x01\x02", "not bytes at all"],
-    ids=["none", "empty", "truncated", "binary noise", "wrong type"],
+    [
+        None,
+        b"",
+        b"bplist00 but not really",
+        b'<?xml version="1.0"?><plist><broken',
+        b"\x00\x01\x02",
+        "not bytes at all",
+    ],
+    ids=["none", "empty", "truncated", "broken xml", "binary noise", "wrong type"],
 )
 def test_what_is_not_an_archive_is_not_an_episode(blob: Any) -> None:
     """protobuf hands back b"" for an unset field, and a moved seam could hand

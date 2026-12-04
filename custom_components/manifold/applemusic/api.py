@@ -15,8 +15,9 @@ from collections.abc import Callable
 from datetime import datetime
 import logging
 from typing import Any, NamedTuple
+from urllib.parse import quote
 
-from aiohttp import ClientResponseError
+from aiohttp import ClientResponseError, ClientTimeout
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from yarl import URL
@@ -37,6 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 # leaves the caller that opened the node waiting on the retry, so a cap already
 # known is stated here rather than learned again on every restart.
 _KNOWN_PAGE_LIMITS = {"me/recent/played/tracks": RECENT_PAGE_SIZE}
+_TIMEOUT = ClientTimeout(total=15)
 
 
 class AppleMusicError(Exception):
@@ -49,6 +51,13 @@ class AppleMusicError(Exception):
 
 class UserTokenInvalid(AppleMusicError):
     """The music user token was rejected; library endpoints are unavailable."""
+
+
+def encode_path_segment(value: str) -> str:
+    """Percent-encode one API path segment, refusing empty or dot segments."""
+    if not value or value in (".", ".."):
+        raise AppleMusicError(f"Invalid Apple Music identifier: {value!r}")
+    return quote(value, safe="")
 
 
 class Page(NamedTuple):
@@ -101,9 +110,10 @@ class AppleMusicClient:
         A library id 404s against the catalog endpoints and vice versa, so the
         choice belongs beside the storefront rather than with each caller.
         """
+        encoded = encode_path_segment(apple_id)
         if is_library_id(apple_id):
-            return f"me/library/{resource}/{apple_id}"
-        return f"catalog/{self.storefront}/{resource}/{apple_id}"
+            return f"me/library/{resource}/{encoded}"
+        return f"catalog/{self.storefront}/{resource}/{encoded}"
 
     async def _headers(self, *, force_refresh: bool = False) -> dict[str, str]:
         token = await self._developer_token.async_get(force_refresh=force_refresh)
@@ -131,7 +141,9 @@ class AppleMusicClient:
             # instead of a browse error or a failed play.
             try:
                 headers = await self._headers(force_refresh=attempt == 1)
-                async with session.get(url, headers=headers, params=params) as response:
+                async with session.get(
+                    url, headers=headers, params=params, timeout=_TIMEOUT
+                ) as response:
                     response.raise_for_status()
                     return await response.json()
             except ClientResponseError as err:

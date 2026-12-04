@@ -49,7 +49,14 @@ def async_client(hass: HomeAssistant) -> Any | None:
 
 async def async_item(hass: HomeAssistant, api: Any, item_id: str) -> Any:
     """Fetch one item. The client is synchronous, so it goes to the executor."""
-    return await hass.async_add_executor_job(api.get_item, item_id)
+    try:
+        return await hass.async_add_executor_job(api.get_item, item_id)
+    except Exception as err:  # noqa: BLE001
+        if getattr(err, "status_code", None) == 404:
+            return None
+        raise HomeAssistantError(
+            f"Could not read Jellyfin item {item_id}: {err}"
+        ) from err
 
 
 async def _async_series_tmdb(hass: HomeAssistant, api: Any, series: str) -> str | None:
@@ -59,14 +66,21 @@ async def _async_series_tmdb(hass: HomeAssistant, api: Any, series: str) -> str 
     # ProviderIds is the only field wanted here, and the client's default set
     # makes the server aggregate item counts and running times across every
     # episode of the show to answer.
-    item = await hass.async_add_executor_job(api.get_item, series, "ProviderIds")
+    try:
+        item = await hass.async_add_executor_job(api.get_item, series, "ProviderIds")
+    except Exception as err:  # noqa: BLE001
+        if getattr(err, "status_code", None) == 404:
+            return None
+        raise HomeAssistantError(
+            f"Could not read Jellyfin series {series}: {err}"
+        ) from err
     tmdb = link.tmdb_id(item) if item else None
 
     # Only a hit is kept. A series Jellyfin has not matched against TMDB yet
     # gets an id the moment it does, and remembering the miss would hold every
     # episode of it on the fallback — giving up the watched-state writeback the
     # deep link exists for — until something reloads the entry.
-    if tmdb is not None:
+    if tmdb:
         _series_tmdb[series] = tmdb
     return tmdb
 

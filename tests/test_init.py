@@ -57,14 +57,32 @@ async def test_unload_restores_sonos_completely(
     assert DOMAIN not in hass.data
 
 
-async def test_a_failed_scrape_retries_rather_than_failing_outright(
+async def test_a_failed_scrape_skips_sonos_but_keeps_other_grafts(
     hass, config_entry, no_token_scraping
 ) -> None:
-    """Apple being unreachable is transient; a fixed scrape arrives on restart."""
+    """An Apple Music scrape failure must not take down Apple TV grafts."""
+    original_browse = media_browser.async_browse_media
+    original_atv = AppleTvMediaPlayer.async_play_media
     no_token_scraping.side_effect = TokenError("unreachable")
     await setup(hass, config_entry)
 
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert media_browser.async_browse_media is original_browse
+    assert AppleTvMediaPlayer.async_play_media is not original_atv
+    assert hass.data[DOMAIN].apple_music is None
+    assert hass.data[DOMAIN].grafted["Sonos"] is False
+
+
+async def test_a_failed_scrape_retries_when_nothing_else_can_run(
+    hass, config_entry, no_token_scraping
+) -> None:
+    """With no other graft and no SIMKL, a failed scrape still retries."""
+    no_token_scraping.side_effect = TokenError("unreachable")
+    with no_grafts():
+        await setup(hass, config_entry)
+
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert DOMAIN not in hass.data
 
 
 async def test_unload_restores_the_apple_tv_completely(
@@ -113,14 +131,13 @@ async def test_nothing_to_graft_onto_waits_rather_than_failing(
 async def test_an_expired_cookie_asks_for_a_new_one(
     hass, config_entry, resolved_storefront
 ) -> None:
-    """Every library surface would render and then fail one by one otherwise.
-
-    Only the cookie fixes it, so the cookie is what the user is put in front of.
-    """
+    """Prompt for a fresh cookie while keeping catalog and Apple TV working."""
     resolved_storefront.side_effect = UserTokenInvalid("expired")
     await setup(hass, config_entry)
 
-    assert config_entry.state is ConfigEntryState.SETUP_ERROR
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert hass.data[DOMAIN].apple_music is not None
+    assert hass.data[DOMAIN].apple_music.has_user_token is False
     assert [
         flow
         for flow in hass.config_entries.flow.async_progress()

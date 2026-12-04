@@ -22,6 +22,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigFlow, ConfigFlowResult
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
@@ -34,7 +35,7 @@ from .applemusic.const import CONF_STOREFRONT, CONF_USER_TOKEN, DEFAULT_STOREFRO
 from .applemusic.dev_token import DeveloperToken, TokenError
 from .const import DOMAIN
 from .simkl import pin
-from .simkl.const import CONF_SIMKL_TOKEN, PIN_URL
+from .simkl.const import CONF_SIMKL_TOKEN, PIN_URL, TOKEN_ISSUE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -161,6 +162,7 @@ class ManifoldConfigFlow(ConfigFlow, domain=DOMAIN):
         Music answers an existing entry holds are already the ones to keep.
         """
         if self.source == SOURCE_RECONFIGURE:
+            ir.async_delete_issue(self.hass, DOMAIN, TOKEN_ISSUE)
             return self.async_update_reload_and_abort(
                 self._get_reconfigure_entry(),
                 data_updates={CONF_SIMKL_TOKEN: simkl_token},

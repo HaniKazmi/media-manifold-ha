@@ -12,13 +12,14 @@ from __future__ import annotations
 import logging
 from typing import Any, NamedTuple
 
-from aiohttp import ClientError
+from aiohttp import ClientError, ClientTimeout
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import API_BASE, QUERY
 
 _LOGGER = logging.getLogger(__name__)
+_TIMEOUT = ClientTimeout(total=15)
 
 
 class PinError(Exception):
@@ -61,7 +62,7 @@ async def async_poll(hass: HomeAssistant, user_code: str) -> str | None:
 async def _async_get(hass: HomeAssistant, url: str) -> dict[str, Any]:
     session = async_get_clientsession(hass)
     try:
-        async with session.get(url, params=QUERY) as response:
+        async with session.get(url, params=QUERY, timeout=_TIMEOUT) as response:
             response.raise_for_status()
             result = await response.json(content_type=None)
     except (ClientError, TimeoutError, ValueError) as err:

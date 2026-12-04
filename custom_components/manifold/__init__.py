@@ -23,7 +23,7 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady
 
 from .applemusic import patch as applemusic
 from .applemusic.api import AppleMusicClient, UserTokenInvalid
@@ -44,30 +44,43 @@ GRAFTS = (applemusic, infuse, numbering)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up the client and graft Apple Music onto Sonos."""
+    """Set up the client, grafts, and optional SIMKL scrobbler."""
     developer_token = DeveloperToken(hass)
+    client: AppleMusicClient | None = None
     try:
         await developer_token.async_get()
     except TokenError as err:
-        # Apple has changed the web player. Retrying on a timer will not help
-        # until the scrape is fixed, but ConfigEntryNotReady keeps the entry
-        # alive so a later HA restart picks up a fixed version.
-        raise ConfigEntryNotReady(f"No Apple Music developer token: {err}") from err
-
-    client = AppleMusicClient(
-        hass,
-        developer_token,
-        user_token=entry.data.get(CONF_USER_TOKEN),
-        storefront=entry.data.get(CONF_STOREFRONT, DEFAULT_STOREFRONT),
-        on_token_invalid=lambda: entry.async_start_reauth(hass),
-    )
-    try:
-        await client.async_resolve_storefront()
-    except UserTokenInvalid as err:
-        # The library surfaces would render and then fail one by one. Failing the
-        # entry instead puts the cookie back in front of the user, which is the
-        # only thing that fixes it.
-        raise ConfigEntryAuthFailed(str(err)) from err
+        # Apple has changed the web player or is unreachable. Skip only the
+        # Apple Music graft so Apple TV grafts and SIMKL scrobbling still load.
+        _LOGGER.warning(
+            "No Apple Music developer token (%s); skipping Sonos Apple Music graft",
+            err,
+        )
+    else:
+        client = AppleMusicClient(
+            hass,
+            developer_token,
+            user_token=entry.data.get(CONF_USER_TOKEN),
+            storefront=entry.data.get(CONF_STOREFRONT, DEFAULT_STOREFRONT),
+            on_token_invalid=lambda: entry.async_start_reauth(hass),
+        )
+        try:
+            await client.async_resolve_storefront()
+        except UserTokenInvalid as err:
+            # Prompt for a fresh cookie without taking down catalog access,
+            # Apple TV grafts, or SIMKL scrobbling.
+            _LOGGER.warning(
+                "Apple Music rejected the user token (%s); continuing in "
+                "catalog-only mode and starting reauth",
+                err,
+            )
+            entry.async_start_reauth(hass)
+            client = AppleMusicClient(
+                hass,
+                developer_token,
+                user_token=None,
+                storefront=entry.data.get(CONF_STOREFRONT, DEFAULT_STOREFRONT),
+            )
 
     runtime = RuntimeData(apple_music=client)
     hass.data[DOMAIN] = runtime
@@ -77,6 +90,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # the setup-failure path too, so nothing stays patched behind a raise.
     grafted = runtime.grafted
     for graft in GRAFTS:
+        if graft is applemusic and client is None:
+            grafted[graft.NAME] = False
+            continue
         grafted[graft.NAME] = graft.async_install(hass)
         entry.async_on_unload(graft.async_remove)
 
@@ -98,11 +114,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             f"the grafts will install once one of them is"
         )
 
+    apple_status = (
+        f"storefront {client.storefront}, library "
+        f"{'on' if client.has_user_token else 'off'}"
+        if client is not None
+        else "unavailable"
+    )
     _LOGGER.info(
-        "Grafted onto %s; Apple Music storefront %s, library %s, SIMKL %s",
+        "Grafted onto %s; Apple Music %s, SIMKL %s",
         ", ".join(f"{name} {'yes' if ok else 'no'}" for name, ok in grafted.items()),
-        client.storefront,
-        "on" if client.has_user_token else "off",
+        apple_status,
         "on" if entry.data.get(CONF_SIMKL_TOKEN) else "off",
     )
     return True

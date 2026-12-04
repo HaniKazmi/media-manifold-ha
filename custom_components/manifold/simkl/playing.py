@@ -56,7 +56,7 @@ _ACTIVE = frozenset({PLAYING, PAUSED})
 # States that say the player stopped answering rather than that playback ended.
 # They carry no attributes at all, so anything said about the episode across one
 # of them is said about a moment before the television went quiet.
-_LOST = frozenset({"unavailable", "unknown"})
+LOST_STATES = frozenset({"unavailable", "unknown"})
 
 # How far a reported position may be carried forward before it stops being a
 # measurement. The television pushes a position every few seconds while it
@@ -132,7 +132,11 @@ def progress(state: State, now: datetime) -> float | None:
     if duration <= 0:
         return None
 
-    position = float(state.attributes.get("media_position") or 0)
+    raw_position = state.attributes.get("media_position")
+    if raw_position is None:
+        return None
+
+    position = float(raw_position)
     updated = state.attributes.get("media_position_updated_at")
     # The television reports a position and then stops mentioning it, so while
     # playing the true position is that one plus the time since it was given.
@@ -146,7 +150,7 @@ def progress(state: State, now: datetime) -> float | None:
             return None
         position += elapsed
 
-    return round(min(position / duration * 100, 100), 2)
+    return round(max(0.0, min(position / duration * 100, 100.0)), 2)
 
 
 def events(old: State | None, new: State | None, now: datetime) -> list[Event]:
@@ -164,7 +168,7 @@ def events(old: State | None, new: State | None, now: datetime) -> list[Event]:
     # A player that has gone quiet has not said anything about the episode, so
     # nothing is said about it either. What it was doing is still true, and the
     # transition that eventually describes the end can report it.
-    if is_state in _LOST:
+    if is_state in LOST_STATES:
         return []
 
     out: list[Event | None] = []

@@ -4,7 +4,7 @@ Wiring between the media players a household already has and the services around
 them. Nothing here replaces a player: the ones you own gain sources, and what
 they play is reported onward.
 
-Three things so far.
+Four things so far.
 
 - **Apple Music in the Sonos media browser** — browsing, search and playback,
   grafted onto the seams of the core `sonos` integration.
@@ -19,11 +19,10 @@ Three things so far.
 No graft adds an entity: the players a household already has gain a source, or
 an attribute, rather than a duplicate that has to be kept in step with the real
 one. Each works without the others, and one that cannot install leaves its
-integration untouched. They do share one config entry, though, so an Apple Music
-failure that puts the entry into retry — an unreachable Apple, a changed web
-player — holds the Apple TV grafts back with it until it clears. Scrobbling is
-the exception: it depends on no seam, so it runs even when every graft
-declines.
+integration untouched. They share one config entry, but Apple Music setup
+failures are isolated: a rejected cookie prompts reauth while keeping catalog
+access active, and an unreachable developer token skips only the Sonos Apple
+Music graft so Apple TV grafts and SIMKL scrobbling still run.
 
 ## Installing
 
@@ -358,6 +357,7 @@ template:
 | `sonos` | Browse | `sonos.media_browser.async_browse_media`, on the module |
 | `sonos` | Play, search | `SonosMediaPlayerEntity.async_play_media` / `.async_search_media`, on the class |
 | `apple_tv` | Play | `AppleTvMediaPlayer.async_play_media`, on the class |
+| `apple_tv` | Episode numbering | `AppleTvMediaPlayer.media_season` / `.media_episode`, on the class |
 
 Scrobbling appears in no row of that table. It only reads states Home Assistant
 already publishes, so it subscribes rather than patching, and it finds its
@@ -393,7 +393,7 @@ which is why its browser otherwise has no search box at all.
 The entry's **Download diagnostics** button answers the questions that otherwise
 need a shell on the Home Assistant host: whether each graft installed, whether
 the developer token scrape is holding and until when, which account serial the
-last browse read from a favorite, which players are being watched, and which
+last play read from a favorite, which players are being watched, and which
 SIMKL id each show resolved to.
 
 That last one is the failure this integration cannot see from the outside. A

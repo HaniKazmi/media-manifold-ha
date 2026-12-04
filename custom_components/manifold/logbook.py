@@ -34,11 +34,20 @@ def async_describe_events(
     @callback
     def async_describe_watched(event: Event) -> dict[str, str]:
         data = event.data
-        episode = f"S{data['season']:02d}E{data['episode']:02d}"
-        return {
+        show = data.get("show", "Unknown")
+        season = data.get("season")
+        episode = data.get("episode")
+        try:
+            numbering = f"S{int(season):02d}E{int(episode):02d}"
+        except (TypeError, ValueError):
+            numbering = ""
+        detail = f"{show} {numbering}".strip()
+        result: dict[str, str] = {
             LOGBOOK_ENTRY_NAME: "SIMKL",
-            LOGBOOK_ENTRY_MESSAGE: f"marked {data['show']} {episode} watched",
-            LOGBOOK_ENTRY_ENTITY_ID: data["entity_id"],
+            LOGBOOK_ENTRY_MESSAGE: f"marked {detail} watched",
         }
+        if entity_id := data.get("entity_id"):
+            result[LOGBOOK_ENTRY_ENTITY_ID] = entity_id
+        return result
 
     async_describe_event(DOMAIN, EVENT_WATCHED, async_describe_watched)

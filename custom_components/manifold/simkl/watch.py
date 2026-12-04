@@ -22,7 +22,13 @@ import logging
 
 from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER_DOMAIN
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
@@ -69,9 +75,8 @@ def async_start(hass: HomeAssistant, entry: ConfigEntry) -> Scrobbler | None:
     Linking is what turns this on, and the rest of the integration is unaffected
     by never linking it: without a token nothing subscribes to anything.
     """
-    _async_token_settled(hass)
-
     if not (token := entry.data.get(CONF_SIMKL_TOKEN)):
+        _async_token_settled(hass)
         return None
 
     scrobbler = Scrobbler(hass, entry, SimklClient(hass, token))
@@ -103,6 +108,9 @@ class Scrobbler:
         self._unsub_states: Callable[[], None] | None = None
         self._unsub_registry: Callable[[], None] | None = None
         self._watching: list[str] = []
+        # Last known non-lost state per entity so a brief unavailable/unknown
+        # blip does not drop the subsequent stop scrobble.
+        self._last_known: dict[str, State] = {}
 
     @property
     def shows(self) -> dict[str, int]:
@@ -130,6 +138,7 @@ class Scrobbler:
             if unsub is not None:
                 unsub()
         self._unsub_states = self._unsub_registry = None
+        self._last_known.clear()
 
     @callback
     def _async_registry_changed(self, event: Event) -> None:
@@ -151,7 +160,14 @@ class Scrobbler:
         elif action == "create":
             ours = _is_apple_tv(er.async_get(self._hass).async_get(entity_id))
         else:
-            ours = event.data.get("old_entity_id") in self._watching
+            changes = event.data.get("changes", {})
+            ours = event.data.get("old_entity_id") in self._watching or (
+                "disabled_by" in changes
+                and (
+                    entity_id in self._watching
+                    or _is_apple_tv(er.async_get(self._hass).async_get(entity_id))
+                )
+            )
 
         if ours:
             self._async_resubscribe()
@@ -170,6 +186,10 @@ class Scrobbler:
             self._unsub_states = None
 
         self._watching = entity_ids
+        watched = set(entity_ids)
+        self._last_known = {
+            eid: state for eid, state in self._last_known.items() if eid in watched
+        }
         if not entity_ids:
             _LOGGER.debug("No Apple TV media players to scrobble from yet")
             return
@@ -187,13 +207,25 @@ class Scrobbler:
         20-second lock per user, and a state callback is not the place to wait
         on it.
         """
-        scrobbles = playing.events(
-            event.data["old_state"], event.data["new_state"], dt_util.utcnow()
-        )
+        entity_id = event.data["entity_id"]
+        old_state = event.data["old_state"]
+        new_state = event.data["new_state"]
+
+        if old_state is None or old_state.state in playing.LOST_STATES:
+            old_state = self._last_known.get(entity_id, old_state)
+
+        if new_state is None:
+            self._last_known.pop(entity_id, None)
+        elif new_state.state not in playing.LOST_STATES:
+            self._last_known[entity_id] = new_state
+        elif old_state is not None and old_state.state not in playing.LOST_STATES:
+            self._last_known[entity_id] = old_state
+
+        scrobbles = playing.events(old_state, new_state, dt_util.utcnow())
         for scrobble in scrobbles:
             self._entry.async_create_background_task(
                 self._hass,
-                self._async_report(scrobble, event.data["entity_id"]),
+                self._async_report(scrobble, entity_id),
                 f"simkl {scrobble.act} {scrobble.episode.show}",
             )
 

@@ -258,3 +258,17 @@ def test_the_numbering_alone_is_not_enough_without_the_id() -> None:
     playing = state(content_id=None, title="Daddy Issues", season="6", number="2")
 
     assert episode(playing) is None
+
+
+def test_progress_without_a_position_is_unknown() -> None:
+    """Missing media_position must not overwrite SIMKL's resume point with 0%."""
+    playing = state(position=None)
+    assert progress(playing, NOW) is None
+    assert events(playing, state("paused", position=None), NOW) == []
+    assert events(playing, state("idle", content_id=None, title=None), NOW) == []
+
+
+def test_progress_clamps_negative_elapsed_to_zero() -> None:
+    """Clock skew with updated ahead of now must not report negative progress."""
+    skewed = state(position=0, updated=NOW + timedelta(seconds=10))
+    assert progress(skewed, NOW) == 0.0

@@ -19,6 +19,7 @@ import logging
 import re
 import time
 
+from aiohttp import ClientTimeout
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
@@ -49,6 +50,7 @@ _RENEW_MARGIN = 24 * 60 * 60
 # _RENEW_MARGIN, or such a token counts as already due for renewal and is
 # re-scraped on every request.
 _ASSUMED_LIFETIME = 7 * 24 * 60 * 60
+_TIMEOUT = ClientTimeout(total=30)
 
 
 class TokenError(Exception):
@@ -145,7 +147,9 @@ class DeveloperToken:
         """GET a page or a bundle, naming what could not be loaded when it fails."""
         session = async_get_clientsession(self._hass)
         try:
-            async with session.get(url, headers={"User-Agent": _USER_AGENT}) as response:
+            async with session.get(
+                url, headers={"User-Agent": _USER_AGENT}, timeout=_TIMEOUT
+            ) as response:
                 response.raise_for_status()
                 return await response.text()
         except Exception as err:

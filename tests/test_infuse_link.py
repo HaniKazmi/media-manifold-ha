@@ -148,3 +148,17 @@ def test_nothing_worth_resuming_reads_as_the_start(media: dict[str, Any]) -> Non
     """Under a second is a film opened and closed, and seeking there costs a
     parameter that does nothing."""
     assert resume_position(media) is None
+
+
+def test_series_and_season_match_without_video_mediatype() -> None:
+    """Jellyfin folder items carry MediaType 'Unknown' or none, not 'Video'."""
+    assert is_video({"Type": "Series", "MediaType": "Unknown"}) is True
+    assert is_video({"Type": "Season"}) is True
+
+
+def test_empty_tmdb_id_is_treated_as_missing() -> None:
+    """An empty string ProviderId must fall back to direct play, not broken URLs."""
+    assert tmdb_id({"Type": "Movie", "ProviderIds": {"Tmdb": ""}}) is None
+    assert tmdb_id({"Type": "Movie", "ProviderIds": {"Tmdb": "  "}}) is None
+    assert deep_link(item("Movie", "")) is None
+    assert deep_link(item("Episode", ParentIndexNumber=1, IndexNumber=1), "") is None

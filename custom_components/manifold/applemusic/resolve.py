@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from .api import AppleMusicClient, AppleMusicError
+from .api import AppleMusicClient, AppleMusicError, encode_path_segment
 from .browse import parse_content_id
 from .const import is_library_id
 from .play import build_container, build_station, build_track
@@ -55,7 +55,8 @@ async def _song(client: AppleMusicClient, value: str, sn: int) -> DidlObject:
         catalog_id = await _catalog_id_for_library_song(client, value)
 
     detail = await client.get(
-        f"catalog/{client.storefront}/songs/{catalog_id}", include="albums"
+        f"catalog/{client.storefront}/songs/{encode_path_segment(catalog_id)}",
+        include="albums",
     )
     data = detail.get("data") or []
     if not data:
@@ -81,7 +82,7 @@ async def _song(client: AppleMusicClient, value: str, sn: int) -> DidlObject:
 
 async def _catalog_id_for_library_song(client: AppleMusicClient, value: str) -> str:
     """Map a library song to its catalog id, by playParams then by search."""
-    detail = await client.get(f"me/library/songs/{value}")
+    detail = await client.get(f"me/library/songs/{encode_path_segment(value)}")
     data = detail.get("data") or []
     attributes = data[0].get("attributes", {}) if data else {}
 
@@ -120,7 +121,9 @@ async def _station(client: AppleMusicClient, value: str, sn: int) -> DidlObject:
     """
     title = ""
     try:
-        detail = await client.get(f"catalog/{client.storefront}/stations/{value}")
+        detail = await client.get(
+            f"catalog/{client.storefront}/stations/{encode_path_segment(value)}"
+        )
     except AppleMusicError as err:
         _LOGGER.debug(
             "Could not read station %s, playing without a title: %s", value, err
@@ -137,7 +140,9 @@ async def _container(
     """Resolve an album or playlist id, translating library ids to catalog ones."""
     catalog_id, title = value, ""
     if is_library_id(value):
-        detail = await client.get(f"me/library/{kind}s/{value}")
+        detail = await client.get(
+            f"me/library/{kind}s/{encode_path_segment(value)}"
+        )
         data = detail.get("data") or []
         attributes = data[0].get("attributes", {}) if data else {}
         title = attributes.get("name", "")

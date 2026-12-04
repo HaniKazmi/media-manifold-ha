@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 class RuntimeData:
     """What one loaded entry holds."""
 
-    apple_music: AppleMusicClient
+    apple_music: AppleMusicClient | None = None
 
     # Graft name -> whether it installed. Which integrations were actually
     # extended is otherwise knowable only from a log line at setup.

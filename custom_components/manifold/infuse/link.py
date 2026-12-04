@@ -39,10 +39,11 @@ def is_video(item: dict[str, Any]) -> bool:
     """Whether Infuse is the right player for an item.
 
     The Apple TV plays Jellyfin audio over RAOP already, and Infuse is a video
-    player: handed a track it opens on nothing. The graft therefore claims only
-    what it can improve on.
+    player: handed a track it opens on nothing. Series and Season are folder
+    items in Jellyfin (carrying MediaType "Unknown" or none), so they are
+    matched by Type as well as MediaType.
     """
-    return item.get("MediaType") == "Video"
+    return item.get("MediaType") == "Video" or item.get("Type") in ("Series", "Season")
 
 
 def display_name(item: dict[str, Any]) -> str | None:
@@ -52,7 +53,10 @@ def display_name(item: dict[str, Any]) -> str | None:
 
 def tmdb_id(item: dict[str, Any]) -> str | None:
     """Return an item's TMDB id, or None when Jellyfin matched it against nothing."""
-    return (item.get("ProviderIds") or {}).get("Tmdb")
+    raw = (item.get("ProviderIds") or {}).get("Tmdb")
+    if not isinstance(raw, str):
+        return str(raw) if raw is not None else None
+    return raw.strip() or None
 
 
 def series_id(item: dict[str, Any]) -> str | None:
@@ -81,7 +85,7 @@ def deep_link(item: dict[str, Any], series_tmdb: str | None = None) -> str | Non
             return None
         return f"infuse://series/{series}?play"
 
-    if item_type not in _CHILD_TYPES or series_tmdb is None:
+    if item_type not in _CHILD_TYPES or not series_tmdb:
         return None
 
     if item_type == "Season":

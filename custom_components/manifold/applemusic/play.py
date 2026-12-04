@@ -152,7 +152,7 @@ def build_station(station_id: str, sn: int, title: str = "") -> DidlAudioBroadca
 def enqueue(
     soco: SoCo,
     item: DidlObject,
-    enqueue_mode: MediaPlayerEnqueue,
+    enqueue_mode: MediaPlayerEnqueue | str,
     queue_position: int | None,
     timeout: float,
 ) -> None:
@@ -169,19 +169,19 @@ def enqueue(
     if isinstance(item, DidlAudioBroadcast):
         # A station is a continuous stream with no queue entries to sit beside,
         # so every enqueue mode collapses to replacing what is playing.
-        if enqueue_mode is not MediaPlayerEnqueue.REPLACE:
+        if enqueue_mode != MediaPlayerEnqueue.REPLACE:
             _LOGGER.debug("Ignoring enqueue mode %s for a station", enqueue_mode)
         soco.play_uri(item.resources[0].uri, meta=to_didl_string(item), timeout=timeout)
         return
 
-    if enqueue_mode is MediaPlayerEnqueue.ADD:
+    if enqueue_mode == MediaPlayerEnqueue.ADD:
         soco.add_to_queue(item, timeout=timeout)
         return
 
     if enqueue_mode in (MediaPlayerEnqueue.NEXT, MediaPlayerEnqueue.PLAY):
         position = (queue_position or 0) + 1
         new_position = soco.add_to_queue(item, position=position, timeout=timeout)
-        if enqueue_mode is MediaPlayerEnqueue.PLAY:
+        if enqueue_mode == MediaPlayerEnqueue.PLAY:
             soco.play_from_queue(new_position - 1)
         return
 

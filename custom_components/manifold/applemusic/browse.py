@@ -24,7 +24,12 @@ from homeassistant.components.media_player import (
     MediaType,
 )
 
-from .api import AppleMusicClient, AppleMusicError, artwork_url
+from .api import (
+    AppleMusicClient,
+    AppleMusicError,
+    artwork_url,
+    encode_path_segment,
+)
 from .const import LIVE_STATION_IDS, PAGE_SIZE, URI_PREFIX, is_library_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,6 +54,13 @@ ITEM_KINDS: dict[str, tuple[str, MediaClass, MediaType, bool, bool]] = {
     # A station has no track list to browse: Sonos streams it continuously and
     # decides what comes next.
     "stations": ("station", MediaClass.MUSIC, MediaType.MUSIC, True, False),
+}
+
+_LIBRARY_RESOURCES: dict[str, tuple[str, str]] = {
+    "library_playlists": ("Library Playlists", "playlists"),
+    "library_albums": ("Library Albums", "albums"),
+    "library_artists": ("Library Artists", "artists"),
+    "library_songs": ("Library Songs", "songs"),
 }
 
 # The artist views this tree offers, as content-id kind -> (label, Apple view).
@@ -119,7 +131,7 @@ def item_payload(item: dict[str, Any]) -> BrowseMedia | None:
     return BrowseMedia(
         title=attributes.get("name", "Unknown"),
         media_class=media_class,
-        media_content_id=_id(kind, quote(item["id"])),
+        media_content_id=_id(kind, quote(item["id"], safe="")),
         media_content_type=media_type,
         can_play=can_play,
         can_expand=can_expand,
@@ -215,10 +227,7 @@ async def _async_browse(
         )
 
     if kind.startswith("library_"):
-        resource = kind.removeprefix("library_")
-        return await _paged_listing(
-            client, f"me/library/{resource}", kind.replace("_", " ").title(), _id(kind)
-        )
+        return await _library_resource(client, kind)
 
     if kind == "recent":
         # /tracks yields songs, which is what "recently played" usually means
@@ -253,6 +262,14 @@ async def _async_browse(
         return await _station_genre(client, value)
 
     raise BrowseError(f"Apple Music: cannot browse {kind}")
+
+
+async def _library_resource(client: AppleMusicClient, kind: str) -> BrowseMedia:
+    """One top-level library listing, allowlisted by kind."""
+    if (spec := _LIBRARY_RESOURCES.get(kind)) is None:
+        raise BrowseError(f"Apple Music: no such library section {kind}")
+    label, resource = spec
+    return await _paged_listing(client, f"me/library/{resource}", label, _id(kind))
 
 
 def _listing(
@@ -301,10 +318,12 @@ async def _container(
     return BrowseMedia(
         title=attributes.get("name", kind.title()),
         media_class=media_class,
-        media_content_id=_id(kind, quote(value)),
+        media_content_id=_id(kind, quote(value, safe="")),
         media_content_type=media_type,
         can_play=True,
         can_expand=True,
+        can_search=True,
+        search_media_classes=SEARCH_CLASSES,
         children=children,
         children_media_class=MediaClass.TRACK,
         not_shown=not_shown,
@@ -319,16 +338,17 @@ async def _artist(client: AppleMusicClient, value: str) -> BrowseMedia:
     no views at all, so it renders as the album list it actually is rather than
     as a menu of sections that each answer 404.
     """
+    encoded = encode_path_segment(value)
     if is_library_id(value):
         return await _paged_listing(
             client,
-            f"me/library/artists/{value}/albums",
+            f"me/library/artists/{encoded}/albums",
             "Albums",
-            _id("artist", quote(value)),
+            _id("artist", encoded),
         )
 
     detail = await client.get(
-        f"catalog/{client.storefront}/artists/{value}",
+        f"catalog/{client.storefront}/artists/{encoded}",
         views=",".join(view for _, view in _ARTIST_VIEWS.values()),
     )
     data = detail.get("data", [])
@@ -340,12 +360,12 @@ async def _artist(client: AppleMusicClient, value: str) -> BrowseMedia:
     # artists have no "Appears On" and no similar artists.
     views = data[0].get("views", {})
     children = [
-        _directory(label, kind, quote(value))
+        _directory(label, kind, encoded)
         for kind, (label, view) in _ARTIST_VIEWS.items()
         if views.get(view, {}).get("data")
     ]
     title = data[0].get("attributes", {}).get("name", "Artist")
-    return _listing(title, _id("artist", quote(value)), children)
+    return _listing(title, _id("artist", encoded), children)
 
 
 async def _artist_view(
@@ -355,11 +375,12 @@ async def _artist_view(
     if (spec := _ARTIST_VIEWS.get(kind)) is None:
         raise BrowseError(f"Apple Music: no such artist section {kind}")
     label, view = spec
+    encoded = encode_path_segment(value)
     return await _paged_listing(
         client,
-        f"catalog/{client.storefront}/artists/{value}/view/{view}",
+        f"catalog/{client.storefront}/artists/{encoded}/view/{view}",
         label,
-        _id(kind, quote(value)),
+        _id(kind, encoded),
     )
 
 
@@ -384,7 +405,7 @@ async def _radio(client: AppleMusicClient) -> BrowseMedia:
         station for stations in station_lists for station in stations
     ]
     children += [
-        _directory(name, "station_genre", quote(genre["id"]))
+        _directory(name, "station_genre", quote(genre["id"], safe=""))
         for genre in genres.get("data", [])
         if (name := genre.get("attributes", {}).get("name"))
     ]
@@ -416,8 +437,9 @@ async def _station_genre(client: AppleMusicClient, value: str) -> BrowseMedia:
     endpoint, because the genre's own name is what titles this node and the
     relationship endpoint does not carry it.
     """
+    encoded = encode_path_segment(value)
     detail = await client.get(
-        f"catalog/{client.storefront}/station-genres/{value}",
+        f"catalog/{client.storefront}/station-genres/{encoded}",
         include="stations",
         **{"limit[stations]": PAGE_SIZE},
     )
@@ -429,7 +451,7 @@ async def _station_genre(client: AppleMusicClient, value: str) -> BrowseMedia:
     children, not_shown = _children(stations)
     return _listing(
         data[0].get("attributes", {}).get("name", "Radio"),
-        _id("station_genre", quote(value)),
+        _id("station_genre", encoded),
         children,
         not_shown,
     )
@@ -481,7 +503,9 @@ def _shelf(recommendation: dict[str, Any]) -> BrowseMedia | None:
     """One recommendation as a directory, or None if it has no id to open."""
     if not (apple_id := recommendation.get("id")):
         return None
-    return _directory(_shelf_title(recommendation), "recommendation", quote(apple_id))
+    return _directory(
+        _shelf_title(recommendation), "recommendation", quote(apple_id, safe="")
+    )
 
 
 async def _recommendations(client: AppleMusicClient) -> BrowseMedia:
@@ -504,7 +528,8 @@ async def _recommendation(client: AppleMusicClient, value: str) -> BrowseMedia:
     under a different relationship. Rendering both means the flag saying which
     kind this is need not be present or trusted.
     """
-    detail = await client.get(f"me/recommendations/{value}")
+    encoded = encode_path_segment(value)
+    detail = await client.get(f"me/recommendations/{encoded}")
     data = detail.get("data", [])
     if not data:
         raise BrowseError(f"Apple Music: no such recommendation {value}")
@@ -517,7 +542,7 @@ async def _recommendation(client: AppleMusicClient, value: str) -> BrowseMedia:
     children.extend(items)
 
     return _listing(
-        _shelf_title(data[0]), _id("recommendation", quote(value)), children, not_shown
+        _shelf_title(data[0]), _id("recommendation", encoded), children, not_shown
     )
 
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import plistlib
 from typing import Any, NamedTuple
+from xml.parsers.expat import ExpatError
 
 _ADDITIONAL = "TVRAdditionalMetadata"
 _SEASON = "avkt/com.apple.avkit.seasonNumber"
@@ -41,6 +42,7 @@ _MAX_DEPTH = 16
 # None and the empty bytes protobuf answers with for an unset field, which
 # plistlib refuses as invalid files.
 _MALFORMED = (
+    ExpatError,
     plistlib.InvalidFileException,
     AttributeError,
     IndexError,
@@ -82,7 +84,7 @@ def _unarchive(blob: bytes) -> Any:
     Companion protocol, but it follows UIDs through plain dicts only and answers
     None for a root keyed through ``NS.keys``, which is what this archive is.
     """
-    archive = plistlib.loads(blob)
+    archive = plistlib.loads(blob, fmt=plistlib.FMT_BINARY)
     objects = archive["$objects"]
 
     def resolve(value: Any, depth: int = 0) -> Any:

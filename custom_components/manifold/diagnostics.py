@@ -49,16 +49,17 @@ async def async_get_config_entry_diagnostics(
     if runtime is None:
         return payload
 
-    client = runtime.apple_music
-    expires = client.developer_token_expires_at
-
     payload["grafts"] = dict(runtime.grafted)
-    payload["apple_music"] = {
-        "storefront": client.storefront,
-        "library": client.has_user_token,
-        "developer_token_expires": expires.isoformat() if expires else None,
-        "account_serial": runtime.account_serial,
-    }
+    if (client := runtime.apple_music) is not None:
+        expires = client.developer_token_expires_at
+        payload["apple_music"] = {
+            "storefront": client.storefront,
+            "library": client.has_user_token,
+            "developer_token_expires": expires.isoformat() if expires else None,
+            "account_serial": runtime.account_serial,
+        }
+    else:
+        payload["apple_music"] = None
     payload["simkl"] = {
         "linked": runtime.scrobbler is not None,
         "watching": runtime.scrobbler.watching if runtime.scrobbler else [],

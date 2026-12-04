@@ -198,3 +198,14 @@ def test_discover_sn_reports_that_it_found_nothing(favorites: list | None) -> No
     household apart from one whose serial really is the fallback.
     """
     assert discover_sn(favorites) is None
+
+
+def test_string_enqueue_modes_are_honoured() -> None:
+    """Plain string StrEnum values must behave identically to enum members."""
+    soco = FakeSoco()
+    enqueue(soco, build_track(SONG_ID, ALBUM_ID, sn=2), "add", 7, 30.0)
+    assert soco.names == ["add_to_queue"]
+
+    soco = FakeSoco()
+    enqueue(soco, build_track(SONG_ID, ALBUM_ID, sn=2), "play", 7, 30.0)
+    assert soco.names == ["add_to_queue", "play_from_queue"]

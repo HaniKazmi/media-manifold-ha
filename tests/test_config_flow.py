@@ -6,12 +6,13 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
 
 from custom_components.manifold.applemusic.api import AppleMusicError, UserTokenInvalid
 from custom_components.manifold.applemusic.const import CONF_STOREFRONT, CONF_USER_TOKEN
 from custom_components.manifold.applemusic.dev_token import TokenError
 from custom_components.manifold.const import DOMAIN
-from custom_components.manifold.simkl.const import CONF_SIMKL_TOKEN, PIN_URL
+from custom_components.manifold.simkl.const import CONF_SIMKL_TOKEN, PIN_URL, TOKEN_ISSUE
 
 from .conftest import USER_TOKEN
 
@@ -393,3 +394,32 @@ async def test_the_entry_is_named_for_the_integration(hass) -> None:
     result = await skip_simkl(hass, result)
 
     assert result["title"] == "Media Manifold"
+
+
+async def test_reconfigure_clears_a_standing_simkl_token_repair(
+    hass, config_entry, aioclient_mock
+) -> None:
+    """Re-linking SIMKL through reconfigure clears the rejected-token repair."""
+    config_entry.add_to_hass(hass)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        TOKEN_ISSUE,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=TOKEN_ISSUE,
+    )
+    aioclient_mock.get(
+        PIN_CODE,
+        json={"result": "OK", "user_code": "ABCDE", "verification_url": PIN_URL},
+    )
+    aioclient_mock.get(PIN_POLL, json={"result": "OK", "access_token": "fresh-token"})
+
+    result = await config_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "simkl_pin"}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+
+    assert result["type"] is FlowResultType.ABORT
+    assert ir.async_get(hass).async_get_issue(DOMAIN, TOKEN_ISSUE) is None

@@ -332,10 +332,10 @@ async def test_the_apple_tv_remote_is_not_a_player(
     assert remote.entity_id not in scrobbler.watching
 
 
-async def test_linking_simkl_clears_a_standing_token_repair(
+async def test_restarting_with_a_token_keeps_a_standing_token_repair(
     hass, config_entry, watching, simkl
 ) -> None:
-    """A token just stored has not been rejected."""
+    """Restarting HA with the same rejected token must not wipe the repair."""
     ir.async_create_issue(
         hass,
         DOMAIN,
@@ -346,7 +346,7 @@ async def test_linking_simkl_clears_a_standing_token_repair(
     )
     watching(config_entry)
 
-    assert ir.async_get(hass).async_get_issue(DOMAIN, TOKEN_ISSUE) is None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, TOKEN_ISSUE) is not None
 
 
 async def test_unlinking_simkl_clears_a_standing_token_repair(
@@ -369,3 +369,43 @@ async def test_unlinking_simkl_clears_a_standing_token_repair(
     assert watching(config_entry, token="") is None
 
     assert ir.async_get(hass).async_get_issue(DOMAIN, TOKEN_ISSUE) is None
+
+
+async def test_brief_unavailable_blip_still_sends_stop_on_idle(
+    hass, config_entry, watching, simkl
+) -> None:
+    """Going unavailable before idle must still scrobble the episode's stop."""
+    player = add_player(hass)
+    watching(config_entry)
+    watched = async_capture_events(hass, EVENT_WATCHED)
+
+    hass.states.async_set(player, "playing", at(3550))
+    await simkl.wait_for(hass, "start")
+
+    hass.states.async_set(player, "unavailable", {})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert not watched
+
+    hass.states.async_set(player, "idle", {})
+    await simkl.wait_for(hass, "stop")
+
+    assert len(watched) == 1
+    assert watched[0].data["show"] == "Black Bird"
+
+
+async def test_disabling_and_enabling_player_updates_subscription(
+    hass, config_entry, watching, simkl
+) -> None:
+    """Toggling disabled_by in the entity registry must unsubscribe/subscribe."""
+    player = add_player(hass)
+    scrobbler = watching(config_entry)
+    assert scrobbler.watching == [player]
+
+    registry = er.async_get(hass)
+    registry.async_update_entity(player, disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert scrobbler.watching == []
+
+    registry.async_update_entity(player, disabled_by=None)
+    await hass.async_block_till_done()
+    assert scrobbler.watching == [player]

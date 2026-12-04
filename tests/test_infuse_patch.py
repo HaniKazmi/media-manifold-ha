@@ -76,7 +76,7 @@ def library() -> dict[str, dict[str, Any]]:
         },
         SERIES_ID: {
             "Type": "Series",
-            "MediaType": "Video",
+            "MediaType": "Unknown",
             "Name": "Breaking Bad",
             "ProviderIds": {"Tmdb": SERIES_TMDB},
         },
@@ -339,3 +339,38 @@ async def test_a_moved_seam_leaves_the_apple_tv_alone(hass, monkeypatch) -> None
 
     assert async_install(hass) is False
     assert AppleTvMediaPlayer.async_play_media is original
+
+
+async def test_a_series_folder_without_video_mediatype_still_deep_links(
+    hass, jellyfin, played
+) -> None:
+    """Real Jellyfin Series items carry MediaType 'Unknown', not 'Video'."""
+    jellyfin()
+    await play(hass, f"{URI_PREFIX}{SERIES_ID}")
+
+    assert played == [(MediaType.URL, f"infuse://series/{SERIES_TMDB}?play", {})]
+
+
+async def test_jellyfin_404_delegates_and_server_error_raises_ha_error(
+    hass, jellyfin, played
+) -> None:
+    """404 falls through to upstream; other Jellyfin failures raise HA errors."""
+
+    class NotFoundError(Exception):
+        status_code = 404
+
+    api = jellyfin()
+
+    def raise_404(item_id, fields=None):
+        raise NotFoundError("missing")
+
+    api.get_item = raise_404
+    await play(hass, f"{URI_PREFIX}gone")
+    assert played == [(MediaType.VIDEO, f"{URI_PREFIX}gone", {})]
+
+    def raise_network(item_id, fields=None):
+        raise OSError("connection refused")
+
+    api.get_item = raise_network
+    with pytest.raises(HomeAssistantError, match="Could not read Jellyfin item"):
+        await play(hass, f"{URI_PREFIX}{MOVIE_ID}")

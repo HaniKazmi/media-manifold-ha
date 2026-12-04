@@ -75,3 +75,14 @@ async def test_the_numbering_is_padded(hass) -> None:
     described = describe(Event(EVENT_WATCHED, {**WATCHED, "season": 12, "episode": 3}))
 
     assert "S12E03" in described[LOGBOOK_ENTRY_MESSAGE]
+
+
+async def test_a_malformed_event_is_described_without_crashing(hass) -> None:
+    """Missing keys or non-numeric numbering must not break the logbook."""
+    describe = await describer(hass)
+
+    described = describe(Event(EVENT_WATCHED, {"show": "Black Bird"}))
+
+    assert described[LOGBOOK_ENTRY_NAME] == "SIMKL"
+    assert described[LOGBOOK_ENTRY_MESSAGE] == "marked Black Bird watched"
+    assert LOGBOOK_ENTRY_ENTITY_ID not in described

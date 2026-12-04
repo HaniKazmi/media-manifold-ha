@@ -7,6 +7,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
 )
 
 from custom_components.manifold.applemusic.const import CONF_USER_TOKEN
+from custom_components.manifold.applemusic.dev_token import TokenError
 from custom_components.manifold.simkl.const import CONF_SIMKL_TOKEN
 
 from .conftest import (
@@ -70,7 +71,7 @@ async def test_it_reports_the_apple_music_state(
 
     assert report["apple_music"]["storefront"] == STOREFRONT
     assert report["apple_music"]["library"] is True
-    # Nothing has browsed, so no serial has been read from a favorite yet.
+    # Nothing has played, so no serial has been read from a favorite yet.
     assert report["apple_music"]["account_serial"] is None
 
 
@@ -121,3 +122,17 @@ async def test_an_entry_that_failed_setup_still_reports(
     assert report["state"] == "setup_retry"
     assert report["entry"][CONF_USER_TOKEN] == "**REDACTED**"
     assert "apple_music" not in report
+
+
+async def test_diagnostics_reports_unavailable_apple_music(
+    hass, hass_client, config_entry, no_token_scraping
+) -> None:
+    """Apple Music skipped on TokenError still leaves Apple TV grafts reporting."""
+    no_token_scraping.side_effect = TokenError("unreachable")
+    await loaded(hass, config_entry)
+
+    report = await get_diagnostics_for_config_entry(hass, hass_client, config_entry)
+
+    assert report["state"] == "loaded"
+    assert report["grafts"]["Sonos"] is False
+    assert report["apple_music"] is None

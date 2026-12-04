@@ -314,3 +314,45 @@ async def test_playing_after_the_entry_unloads_says_what_is_wrong(
         await SonosMediaPlayerEntity.async_play_media(
             entity, "music", f"{URI_PREFIX}song/{SONG_ID}"
         )
+
+
+async def test_root_breadcrumb_with_empty_id_gains_apple_music_node(
+    hass, installed
+) -> None:
+    """Returning to root passes media_content_id='' with media_content_type='root'."""
+    installed.browse_result = sonos_root("Favorites")
+
+    payload = await media_browser.async_browse_media(
+        hass, "spk", "med", "img", "", "root"
+    )
+
+    assert [child.title for child in payload.children] == ["Favorites", "Apple Music"]
+
+
+async def test_favorites_with_empty_id_is_not_grafted(hass, installed) -> None:
+    """Non-root nodes carrying an empty id must not have Apple Music appended."""
+    installed.browse_result = directory("Favorites", "favorites")
+
+    payload = await media_browser.async_browse_media(
+        hass, "spk", "med", "img", "", "favorites"
+    )
+
+    assert payload.media_content_type == "favorites"
+    assert not payload.children
+
+
+async def test_soco_error_surfaces_as_home_assistant_error(hass, installed) -> None:
+    """Speaker errors during enqueue must raise HomeAssistantError, not raw soco."""
+    from soco.exceptions import SoCoException
+
+    entity = FakeEntity(hass)
+
+    def fail(*args, **kwargs):
+        raise SoCoException("speaker unreachable")
+
+    entity.soco.add_to_queue = fail
+
+    with pytest.raises(HomeAssistantError, match="Sonos playback failed"):
+        await SonosMediaPlayerEntity.async_play_media(
+            entity, "music", f"{URI_PREFIX}song/{SONG_ID}"
+        )

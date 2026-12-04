@@ -131,6 +131,7 @@ async def _browse(
     signature names nothing.
     """
     content_id = kwargs.get("media_content_id", args[4] if len(args) > 4 else None)
+    content_type = kwargs.get("media_content_type", args[5] if len(args) > 5 else None)
 
     if content_id and content_id.startswith(URI_PREFIX):
         if (client := _client(hass)) is None:
@@ -139,7 +140,7 @@ async def _browse(
 
     result = await original(*args, **kwargs)
 
-    if content_id is not None:
+    if content_id or content_type not in (None, "root"):
         return result
     if (client := _client(hass)) is None:
         return result
@@ -223,6 +224,7 @@ def _make_play(original: Callable[..., Any]) -> Callable[..., Any]:
         # takes seconds. Imported here, not at module scope, because reaching
         # sonos.const executes sonos/__init__.py and with it soco.
         from homeassistant.components.sonos.const import LONG_SERVICE_TIMEOUT
+        from soco.exceptions import SoCoException
 
         sn = _account_serial(self.hass, self.speaker.favorites)
         try:
@@ -233,16 +235,19 @@ def _make_play(original: Callable[..., Any]) -> Callable[..., Any]:
         mode = kwargs.get(ATTR_MEDIA_ENQUEUE) or MediaPlayerEnqueue.REPLACE
         # Commands go to the group coordinator, not to whichever member was
         # addressed, matching what the rest of the Sonos integration does.
-        await self.hass.async_add_executor_job(
-            partial(
-                enqueue,
-                self.coordinator.soco,
-                item,
-                mode,
-                self.media.queue_position,
-                LONG_SERVICE_TIMEOUT,
+        try:
+            await self.hass.async_add_executor_job(
+                partial(
+                    enqueue,
+                    self.coordinator.soco,
+                    item,
+                    mode,
+                    self.media.queue_position,
+                    LONG_SERVICE_TIMEOUT,
+                )
             )
-        )
+        except (SoCoException, OSError) as err:
+            raise HomeAssistantError(f"Sonos playback failed: {err}") from err
 
     return async_play_media
 
