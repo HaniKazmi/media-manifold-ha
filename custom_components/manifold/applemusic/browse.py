@@ -24,12 +24,7 @@ from homeassistant.components.media_player import (
     MediaType,
 )
 
-from .api import (
-    AppleMusicClient,
-    AppleMusicError,
-    artwork_url,
-    encode_path_segment,
-)
+from .api import AppleMusicClient, AppleMusicError, artwork_url, encode_path_segment
 from .const import LIVE_STATION_IDS, PAGE_SIZE, URI_PREFIX, is_library_id
 
 _LOGGER = logging.getLogger(__name__)

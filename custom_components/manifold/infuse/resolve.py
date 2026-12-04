@@ -51,7 +51,7 @@ async def async_item(hass: HomeAssistant, api: Any, item_id: str) -> Any:
     """Fetch one item. The client is synchronous, so it goes to the executor."""
     try:
         return await hass.async_add_executor_job(api.get_item, item_id)
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         if getattr(err, "status_code", None) == 404:
             return None
         raise HomeAssistantError(
@@ -68,7 +68,7 @@ async def _async_series_tmdb(hass: HomeAssistant, api: Any, series: str) -> str 
     # episode of the show to answer.
     try:
         item = await hass.async_add_executor_job(api.get_item, series, "ProviderIds")
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         if getattr(err, "status_code", None) == 404:
             return None
         raise HomeAssistantError(
