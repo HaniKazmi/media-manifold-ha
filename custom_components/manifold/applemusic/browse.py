@@ -12,6 +12,7 @@ scrolling a level with thousands of children.
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections.abc import Callable
 import logging
 from typing import Any
@@ -30,6 +31,28 @@ from .const import LIVE_STATION_IDS, PAGE_SIZE, URI_PREFIX, is_library_id
 _LOGGER = logging.getLogger(__name__)
 
 ROOT_ID = f"{URI_PREFIX}root"
+
+# Centered 96x96 Apple Music emblem inside a 256x256 transparent canvas so it
+# matches the visual scale of HA's /api/brands/integration/*/logo.png tiles
+# without stretching Apple's low-res favicon.
+_APPLE_MUSIC_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">'
+    '<stop offset="0" stop-color="#FB5C74"/>'
+    '<stop offset="1" stop-color="#FA233B"/>'
+    "</linearGradient></defs>"
+    '<rect x="80" y="80" width="96" height="96" rx="22" fill="url(#g)"/>'
+    '<g transform="translate(80 80) scale(0.96)" fill="#fff">'
+    '<path d="M38 29a2 2 0 0 1 1.7-2l34.3-5.9A1.8 1.8 0 0 1 76 22.9V66h-5.8'
+    'V33.3L43.8 37.8V72.5H38z"/>'
+    '<ellipse cx="33.5" cy="72.5" rx="10.8" ry="8" transform="rotate(-16 33.5 72.5)"/>'
+    '<ellipse cx="65.7" cy="66" rx="10.8" ry="8" transform="rotate(-16 65.7 66)"/>'
+    "</g></svg>"
+)
+_APPLE_MUSIC_THUMBNAIL = (
+    "data:image/svg+xml;base64,"
+    + base64.b64encode(_APPLE_MUSIC_SVG.encode()).decode("ascii")
+)
 
 # Every Apple resource this tree renders: its content-id kind, how it appears in
 # the browser, and whether it plays or expands. One row per resource is what
@@ -189,7 +212,7 @@ def root_payload(client: AppleMusicClient) -> BrowseMedia:
         search_media_classes=SEARCH_CLASSES,
         children=children,
         children_media_class=MediaClass.DIRECTORY,
-        thumbnail="https://music.apple.com/favicon.ico",
+        thumbnail=_APPLE_MUSIC_THUMBNAIL,
     )
 
 
