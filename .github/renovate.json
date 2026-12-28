@@ -29,7 +29,8 @@
         "PlexAPI",
         "plexauth",
         "plexwebsocket",
-        "pyatv"
+        "pyatv",
+        "habluetooth"
       ],
       "enabled": false
     },

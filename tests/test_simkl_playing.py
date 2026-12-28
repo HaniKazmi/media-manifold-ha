@@ -7,14 +7,14 @@ vocabulary is what is under test, not Home Assistant's.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from custom_components.manifold.simkl.playing import Episode, episode, events, progress
 
-NOW = datetime(2026, 8, 26, 22, 20, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 8, 26, 22, 20, 0, tzinfo=UTC)
 
 # Black Bird, season 1, episode 4, as the Apple TV app numbers it.
 BLACK_BIRD = "A0054401004"
