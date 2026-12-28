@@ -7,6 +7,13 @@
 # upstream breakage still surfaces on our timetable rather than mid-PR.
 pytest-homeassistant-custom-component==0.13.375
 
+# Home Assistant 2026.10.4 pulls home-assistant-bluetooth==2.0.0, whose
+# metadata leaves habluetooth unbounded (`>=4.0`). habluetooth 10+ removed
+# `habluetooth.util.recover_adapter`, which the harness's autouse
+# `mock_bluetooth_adapters` fixture patches. Pin to what Home Assistant's own
+# `bluetooth` manifest pins.
+habluetooth==7.1.2
+
 # The Sonos integration's own requirements, plus those of the `ssdp` component
 # it depends on — importing homeassistant.components.sonos pulls the whole chain
 # and fails without them. Versions match what Home Assistant pins, because the

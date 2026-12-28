@@ -37,4 +37,17 @@ while pending:
     pending += manifest.get("dependencies", [])
     pending += manifest.get("after_dependencies", [])
 
+# The test harness's autouse `mock_bluetooth_adapters` fixture patches
+# `habluetooth.util.recover_adapter`, while `home-assistant-bluetooth` leaves
+# `habluetooth` unbounded. Pin it to what the installed HA's `bluetooth`
+# manifest pins without pulling in the rest of `bluetooth`/`usb`.
+bluetooth_manifest = json.loads(
+    (components / "bluetooth" / "manifest.json").read_text()
+)
+requirements.update(
+    req
+    for req in bluetooth_manifest.get("requirements", [])
+    if req.startswith("habluetooth==")
+)
+
 print("\n".join(sorted(requirements)))
